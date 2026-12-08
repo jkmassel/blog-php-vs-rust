@@ -1,0 +1,11 @@
+[package]
+name = "db-delay"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+mio = { version = "1", features = ["net", "os-poll"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>{{ article.title }}</h1>
+<p>{{ article.body }}</p>
+<ul>
+  <li><a href="/articles/{{ article.id }}/edit">Edit</a></li>
+  <li>
+    <form method="post" action="/articles/{{ article.id }}">
+      <input type="hidden" name="_method" value="delete">
+      <input type="hidden" name="authenticity_token" value="{{ token }}">
+      <button type="submit">Destroy</button>
+    </form>
+  </li>
+</ul>
+<h2>Comments</h2>
+{% for comment in comments %}
+{% if !comment.is_archived() %}
+<p><strong>Commenter:</strong> {{ comment.commenter }}</p>
+<p><strong>Comment:</strong> {{ comment.body }}</p>
+<form method="post" action="/articles/{{ comment.article_id }}/comments/{{ comment.id }}">
+  <input type="hidden" name="_method" value="delete">
+  <input type="hidden" name="authenticity_token" value="{{ token }}">
+  <button type="submit">Destroy Comment</button>
+</form>
+{% endif %}
+{% endfor %}
+<h2>Add a comment:</h2>
+<form method="post" action="/articles/{{ article.id }}/comments">
+  <input type="hidden" name="authenticity_token" value="{{ token }}">
+  <p>
+    <label for="comment_commenter">Commenter</label><br>
+    <input type="text" name="comment[commenter]" id="comment_commenter">
+  </p>
+  <p>
+    <label for="comment_body">Body</label><br>
+    <textarea name="comment[body]" id="comment_body"></textarea>
+  </p>
+  <p>
+    <label for="comment_status">Status</label><br>
+    <select name="comment[status]" id="comment_status">
+      <option value="public" selected>public</option>
+      <option value="private">private</option>
+      <option value="archived">archived</option>
+    </select>
+  </p>
+  <p><input type="submit" value="Create Comment"></p>
+</form>
+{% endblock %}

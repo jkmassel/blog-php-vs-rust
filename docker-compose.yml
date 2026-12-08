@@ -1,0 +1,129 @@
+name: blog-php-vs-rust
+
+# Each app gets the same four CPU cores. MySQL, the load generator and the delay proxy each
+# get four cores of their own, so none of them competes with the app being measured.
+x-app: &app
+  cpuset: "0-3"
+  init: true
+  # Lets the benchmark read the memory use of worker processes that run as another user.
+  cap_add:
+    - SYS_PTRACE
+  depends_on:
+    db:
+      condition: service_healthy
+    db-delay:
+      condition: service_healthy
+  networks:
+    - web
+    - database
+  environment: &app-env
+    # `db-delay` reaches MySQL through the delay proxy. `db` connects straight to MySQL.
+    DB_HOST: ${DB_HOST:-db-delay}
+    DB_NAME: blog
+    DB_USER: blog
+    DB_PASSWORD: blog
+    SECRET_KEY_BASE: benchmark-secret-key-base
+    # How many requests each app may have talking to MySQL at once: PHP-FPM's worker count
+    # and the Rust app's connection pool size.
+    FPM_WORKERS: ${FPM_WORKERS:-32}
+    DB_POOL_SIZE: ${DB_POOL_SIZE:-32}
+
+x-php: &php
+  <<: *app
+  build: ./php
+  image: blog-php-vs-rust-php:local
+  sysctls:
+    # Opening a MySQL connection per request uses a local port each time. These two settings
+    # let ports be reused after a second, which hosts that run PHP at high request rates need.
+    net.ipv4.tcp_tw_reuse: 1
+    net.ipv4.ip_local_port_range: "1024 65535"
+
+services:
+  db:
+    image: mysql:8.4.13
+    cpuset: "4-7"
+    environment:
+      MYSQL_ROOT_PASSWORD: bench
+      MYSQL_DATABASE: blog
+      MYSQL_USER: blog
+      MYSQL_PASSWORD: blog
+    command:
+      - --innodb-buffer-pool-size=1G
+      - --max-connections=500
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # Over TCP, so it only passes once the seed scripts have run and the real server is up.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ublog", "-pblog", "--silent"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+    networks:
+      - database
+
+  # Stands in for the network between an app server and a database server: a proxy in front of
+  # MySQL that holds back each reply for DB_DELAY, so every round trip takes that much longer.
+  db-delay:
+    build: ./db-delay
+    image: blog-php-vs-rust-db-delay:local
+    cpuset: "12-15"
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+        # The proxy looks up MySQL's address once, when it starts.
+        restart: true
+    environment:
+      DB_DELAY: ${DB_DELAY:-1ms}
+      UPSTREAM: db:3306
+    sysctls:
+      # The proxy opens a MySQL connection for each one PHP opens, so it needs the same two settings.
+      net.ipv4.tcp_tw_reuse: 1
+      net.ipv4.ip_local_port_range: "1024 65535"
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+    networks:
+      - database
+
+  # PHP as WordPress and Laravel run it by default: a new MySQL connection for every request.
+  php:
+    <<: *php
+    ports:
+      - "8301:80"
+
+  # The same PHP app, with PDO keeping each worker's MySQL connection open between requests.
+  php-persistent:
+    <<: *php
+    environment:
+      <<: *app-env
+      DB_PERSISTENT: "1"
+    ports:
+      - "8302:80"
+
+  rust:
+    <<: *app
+    build: ./rust
+    image: blog-php-vs-rust-rust:local
+    ports:
+      - "8303:3000"
+
+  loadgen:
+    build: ./loadgen
+    image: blog-php-vs-rust-loadgen:local
+    cpuset: "8-11"
+    init: true
+    networks:
+      - web
+
+networks:
+  # The load generator reaches the apps here.
+  web:
+  # The apps reach MySQL here, through `db-delay` or directly.
+  database:
+
+volumes:
+  db-data:

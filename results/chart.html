@@ -1,0 +1,181 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PHP vs Rust blog benchmark</title>
+<style>
+  .viz {
+    --series-php: var(--chart-1, #257de0);
+    --series-php-persistent: var(--chart-2, #f47230);
+    --series-rust: var(--chart-3, #00b894);
+    --text: var(--foreground, #191919);
+    --text-2: var(--muted-foreground, #666666);
+    --mysql: color-mix(in srgb, var(--text) 30%, transparent);
+    --hairline: var(--border, color-mix(in srgb, var(--text) 14%, transparent));
+    color: var(--text);
+    font: 13px/1.4 var(--font-sans, system-ui, sans-serif);
+  }
+  .viz h3 { font-size: 14px; font-weight: 600; margin: 26px 0 2px; }
+  .viz h3:first-of-type { margin-top: 14px; }
+  .viz .sub { color: var(--text-2); margin: 0 0 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--text-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .block { border-top: 1px solid var(--hairline); margin-top: 10px; padding-top: 8px; }
+  .block-title { font-weight: 600; }
+  .block-title small { font-weight: 400; font-size: 13px; color: var(--text-2); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 28px; }
+  .panel-title { color: var(--text-2); margin: 4px 0 2px; }
+  .row { display: grid; grid-template-columns: 104px 1fr; align-items: center; height: 24px; outline: none; }
+  .row-label { color: var(--text-2); white-space: nowrap; }
+  .track { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .bar { height: 14px; flex: none; }
+  .bar:last-of-type { border-radius: 0 4px 4px 0; }
+  .value { margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .row:hover .bar, .row:focus-visible .bar { filter: brightness(1.12); }
+  .row:focus-visible { box-shadow: 0 0 0 2px var(--ring, #257de0); border-radius: 4px; }
+  #tip {
+    position: fixed; z-index: 10; pointer-events: none; display: none; max-width: 260px;
+    background: var(--popover, #fff); color: var(--popover-foreground, var(--text));
+    border: 1px solid var(--hairline); border-radius: var(--radius, 8px); padding: 8px 10px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); font: 12px/1.45 var(--font-sans, system-ui, sans-serif);
+  }
+  #tip b { display: block; font-size: 13px; }
+  #tip .dim { opacity: 0.7; }
+</style>
+<div class="viz">
+  <div class="legend" id="legend"></div>
+
+  <h3>Requests per second</h3>
+  <p class="sub">Higher is better. Each app had four CPU cores and at most 32 MySQL connections. Each request type has its own scale.</p>
+  <div id="throughput"></div>
+
+  <h3>CPU time per request</h3>
+  <p class="sub">Lower is better. Coloured: the app's own CPU time. Grey: MySQL's CPU time for the same request. Microseconds, on one scale throughout.</p>
+  <div id="cpu"></div>
+
+  <h3>Memory</h3>
+  <p class="sub">Lower is better. Memory held by the app's processes while serving article pages.</p>
+  <div id="memory"></div>
+</div>
+<div id="tip" role="status"></div>
+<script>
+  const data = {"apps":[{"id":"php","name":"PHP","detail":"new MySQL connection per request"},{"id":"php-persistent","name":"PHP persistent","detail":"MySQL connections kept open"},{"id":"rust","name":"Rust","detail":"connection pool"}],"scenarios":[{"id":"form","name":"New article form","work":"no database"},{"id":"show","name":"Article page","work":"2 queries"},{"id":"index","name":"Article list","work":"2 queries, 100 rows"},{"id":"comment","name":"Post a comment","work":"1 query, 1 insert"}],"conditions":[{"label":"MySQL on the same host","detail":"a query round trip takes 0.04 ms","summary":[{"scenario":"form","app":"php","idleMemoryMb":28.0283203125,"requestsPerSecond":82126.71840507495,"p50Ms":0.667794,"p99Ms":2.9057589999999998,"appCores":3.853216573589284,"dbCores":0.009307145840349317,"loadgenCores":0.6915911603393438,"appCpuMicrosPerRequest":46.917941547158875,"dbCpuMicrosPerRequest":0.11396081285098775,"memoryMb":41,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":80949.60756880212,"requestsPerSecondMax":85468.71121606753},{"scenario":"form","app":"php-persistent","idleMemoryMb":24.45703125,"requestsPerSecond":81853.91729175698,"p50Ms":0.669418,"p99Ms":3.0034660000000004,"appCores":3.8342894986305964,"dbCores":0.009875226836863982,"loadgenCores":0.6825915319224378,"appCpuMicrosPerRequest":46.730481379840214,"dbCpuMicrosPerRequest":0.11883682636077557,"memoryMb":37.970703125,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":78180.59535081053,"requestsPerSecondMax":83650.7407690592},{"scenario":"form","app":"rust","idleMemoryMb":14.0791015625,"requestsPerSecond":481505.25126115093,"p50Ms":0.09375,"p99Ms":0.726877,"appCores":2.71776864848932,"dbCores":0.00976540672431373,"loadgenCores":2.199950687316509,"appCpuMicrosPerRequest":5.734061143232886,"dbCpuMicrosPerRequest":0.02033255787938837,"memoryMb":14.0205078125,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":466238.49533216207,"requestsPerSecondMax":492848.9454246583},{"scenario":"show","app":"php","idleMemoryMb":28.0283203125,"requestsPerSecond":18358.200341049316,"p50Ms":3.2558000000000002,"p99Ms":6.991728,"appCores":3.2649816393755704,"dbCores":2.6274094439647397,"loadgenCores":0.3062529594506039,"appCpuMicrosPerRequest":177.24658519051042,"dbCpuMicrosPerRequest":142.30167962878244,"memoryMb":46.056640625,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":16359.495754638521,"requestsPerSecondMax":20669.53902751079},{"scenario":"show","app":"php-persistent","idleMemoryMb":24.45703125,"requestsPerSecond":30607.3402760486,"p50Ms":1.936756,"p99Ms":5.426808,"appCores":3.642400369517896,"dbCores":2.1546078798250345,"loadgenCores":0.46638163430756624,"appCpuMicrosPerRequest":119.7887121064795,"dbCpuMicrosPerRequest":71.16701343773876,"memoryMb":43.6728515625,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":28870.079195448576,"requestsPerSecondMax":31030.94752670413},{"scenario":"show","app":"rust","idleMemoryMb":14.0791015625,"requestsPerSecond":61230.06864213948,"p50Ms":0.837211,"p99Ms":2.91805,"appCores":2.713178967687845,"dbCores":3.0982813375813585,"loadgenCores":0.7060292232873997,"appCpuMicrosPerRequest":44.26179981272053,"dbCpuMicrosPerRequest":50.418813034124774,"memoryMb":22.1513671875,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":60773.06521522294,"requestsPerSecondMax":66322.44254665822},{"scenario":"index","app":"php","idleMemoryMb":28.0283203125,"requestsPerSecond":16172.800170847564,"p50Ms":3.776969,"p99Ms":7.460273,"appCores":3.4621453445393233,"dbCores":2.8893414855261264,"loadgenCores":0.25054977846182214,"appCpuMicrosPerRequest":215.06305743018382,"dbCpuMicrosPerRequest":178.6543737017376,"memoryMb":51.19921875,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":14719.60856386285,"requestsPerSecondMax":16525.049786599484},{"scenario":"index","app":"php-persistent","idleMemoryMb":24.45703125,"requestsPerSecond":24045.851244908037,"p50Ms":2.4657590000000003,"p99Ms":6.047099,"appCores":3.681900771949567,"dbCores":2.5654683736487596,"loadgenCores":0.35237882292796835,"appCpuMicrosPerRequest":153.2152563377832,"dbCpuMicrosPerRequest":106.65771378014705,"memoryMb":48.20703125,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":22986.347782216988,"requestsPerSecondMax":24523.460739995895},{"scenario":"index","app":"rust","idleMemoryMb":14.0791015625,"requestsPerSecond":32434.851096243194,"p50Ms":1.8092970000000002,"p99Ms":4.793722000000001,"appCores":2.9647084883282346,"dbCores":3.092477845536845,"loadgenCores":0.377758216391703,"appCpuMicrosPerRequest":91.5907966229397,"dbCpuMicrosPerRequest":97.0896836748954,"memoryMb":23.2275390625,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":29284.667797834038,"requestsPerSecondMax":33521.49971956724},{"scenario":"comment","app":"php","idleMemoryMb":28.0283203125,"requestsPerSecond":3409.348021588736,"p50Ms":17.829259,"p99Ms":106.42809100000001,"appCores":0.692183480173366,"dbCores":0.7688441308453854,"loadgenCores":0.06331620621966115,"appCpuMicrosPerRequest":203.02517542659447,"dbCpuMicrosPerRequest":225.51060378022322,"memoryMb":52.458984375,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":3002.7581255247287,"requestsPerSecondMax":7433.4094454916685},{"scenario":"comment","app":"php-persistent","idleMemoryMb":24.45703125,"requestsPerSecond":6126.694173197733,"p50Ms":7.7297720000000005,"p99Ms":33.645056,"appCores":0.7769627528291881,"dbCores":0.7260592795433662,"loadgenCores":0.0958398062384565,"appCpuMicrosPerRequest":126.81598442242213,"dbCpuMicrosPerRequest":118.50751139491118,"memoryMb":49.390625,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":3878.3807243131955,"requestsPerSecondMax":7776.556620708362},{"scenario":"comment","app":"rust","idleMemoryMb":14.0791015625,"requestsPerSecond":6924.712867334213,"p50Ms":7.087521000000001,"p99Ms":21.326729,"appCores":0.3005400707381513,"dbCores":0.6288985098169022,"loadgenCores":0.08829037235282403,"appCpuMicrosPerRequest":43.40108774125235,"dbCpuMicrosPerRequest":90.81943495211051,"memoryMb":18.9931640625,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":4094.3637466240875,"requestsPerSecondMax":9396.98200670247}],"idleMemory":{"php":28.0283203125,"php-persistent":24.45703125,"rust":14.0791015625}},{"label":"MySQL 1 ms away","detail":"a query round trip takes 1.10 ms","summary":[{"scenario":"form","app":"php","idleMemoryMb":27.119140625,"requestsPerSecond":86846.43976699853,"p50Ms":0.664836,"p99Ms":2.178881,"appCores":3.952323092739654,"dbCores":0.009085773533001603,"loadgenCores":0.7165067896694458,"appCpuMicrosPerRequest":45.82555089272557,"dbCpuMicrosPerRequest":0.10577867600782943,"memoryMb":40.333984375,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":78207.82241524916,"requestsPerSecondMax":88993.0321235109},{"scenario":"form","app":"php-persistent","idleMemoryMb":24.93359375,"requestsPerSecond":81653.68946328298,"p50Ms":0.6732520000000001,"p99Ms":2.88605,"appCores":3.8273359243520564,"dbCores":0.008727698463044425,"loadgenCores":0.7090528971910472,"appCpuMicrosPerRequest":46.872786147318976,"dbCpuMicrosPerRequest":0.10688676188929573,"memoryMb":38.443359375,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":72323.47423662558,"requestsPerSecondMax":89608.39681226006},{"scenario":"form","app":"rust","idleMemoryMb":14.0830078125,"requestsPerSecond":498920.42151382344,"p50Ms":0.092042,"p99Ms":0.65996,"appCores":2.8481111529420464,"dbCores":0.008970366471753371,"loadgenCores":2.3056262689352423,"appCpuMicrosPerRequest":5.725474354824721,"dbCpuMicrosPerRequest":0.01936908181514768,"memoryMb":13.8720703125,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":418504.13114542846,"requestsPerSecondMax":519452.5990272746},{"scenario":"show","app":"php","idleMemoryMb":27.119140625,"requestsPerSecond":5645.022511095029,"p50Ms":11.217783,"p99Ms":13.854788999999998,"appCores":1.1257485993485545,"dbCores":0.874185678351232,"loadgenCores":0.10948290572211866,"appCpuMicrosPerRequest":200.4216087936999,"dbCpuMicrosPerRequest":156.38147750215475,"memoryMb":44.9501953125,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":4589.609697191799,"requestsPerSecondMax":5658.262507232006},{"scenario":"show","app":"php-persistent","idleMemoryMb":24.93359375,"requestsPerSecond":9078.298491191035,"p50Ms":6.709144,"p99Ms":9.696667000000001,"appCores":1.3380217866820348,"dbCores":0.7339390648579273,"loadgenCores":0.16919480028660666,"appCpuMicrosPerRequest":147.1520082465118,"dbCpuMicrosPerRequest":81.08099988955564,"memoryMb":44.279296875,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":8770.285642971021,"requestsPerSecondMax":9566.455447088156},{"scenario":"show","app":"rust","idleMemoryMb":14.0830078125,"requestsPerSecond":9739.103007942389,"p50Ms":6.418768,"p99Ms":9.064373,"appCores":0.6217168036936238,"dbCores":0.6276007371685103,"loadgenCores":0.15453189552950872,"appCpuMicrosPerRequest":63.43943029215608,"dbCpuMicrosPerRequest":64.72953882797421,"memoryMb":20.35546875,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":9474.138007551448,"requestsPerSecondMax":9971.443191159178},{"scenario":"index","app":"php","idleMemoryMb":27.119140625,"requestsPerSecond":5552.9750896319065,"p50Ms":11.408033999999999,"p99Ms":14.414362,"appCores":1.3460020452573693,"dbCores":1.0769351024869764,"loadgenCores":0.10810767362850715,"appCpuMicrosPerRequest":243.06067917461917,"dbCpuMicrosPerRequest":194.1112511553651,"memoryMb":50.1171875,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":4426.785278096817,"requestsPerSecondMax":5562.065946461753},{"scenario":"index","app":"php-persistent","idleMemoryMb":24.93359375,"requestsPerSecond":8989.992697321373,"p50Ms":6.866103,"p99Ms":10.717921,"appCores":1.6399717244947596,"dbCores":0.9865449588774878,"loadgenCores":0.1613838097938559,"appCpuMicrosPerRequest":185.3463531346966,"dbCpuMicrosPerRequest":111.97721651916507,"memoryMb":48.998046875,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":8758.888560749556,"requestsPerSecondMax":9367.80784808405},{"scenario":"index","app":"rust","idleMemoryMb":14.0830078125,"requestsPerSecond":9547.10288055379,"p50Ms":6.612894,"p99Ms":8.848362999999999,"appCores":0.9501085961906102,"dbCores":0.9113216437717505,"loadgenCores":0.13970350356007147,"appCpuMicrosPerRequest":100.6579802259887,"dbCpuMicrosPerRequest":95.45530776964755,"memoryMb":22.8564453125,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":9255.642810666795,"requestsPerSecondMax":9677.228851442022},{"scenario":"comment","app":"php","idleMemoryMb":27.119140625,"requestsPerSecond":3204.45200577333,"p50Ms":16.667089,"p99Ms":55.656656999999996,"appCores":0.6265266230046506,"dbCores":0.7337350588542642,"loadgenCores":0.051404673163085446,"appCpuMicrosPerRequest":189.10240363037948,"dbCpuMicrosPerRequest":228.97364589400115,"memoryMb":51.21484375,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":1748.9823437583636,"requestsPerSecondMax":3876.5078609755624},{"scenario":"comment","app":"php-persistent","idleMemoryMb":24.93359375,"requestsPerSecond":3625.7340651863083,"p50Ms":13.124662,"p99Ms":45.496587999999996,"appCores":0.4804781535910573,"dbCores":0.4814893383866023,"loadgenCores":0.05686264717281608,"appCpuMicrosPerRequest":132.5188623745266,"dbCpuMicrosPerRequest":132.79775342868697,"memoryMb":50.826171875,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":2948.3114210772146,"requestsPerSecondMax":4593.531382176501},{"scenario":"comment","app":"rust","idleMemoryMb":14.0830078125,"requestsPerSecond":5290.547736237894,"p50Ms":11.439658,"p99Ms":21.170560000000002,"appCores":0.2358809323776633,"dbCores":0.5605541883951836,"loadgenCores":0.061842969824841276,"appCpuMicrosPerRequest":45.55465816596527,"dbCpuMicrosPerRequest":106.94679081722651,"memoryMb":18.08984375,"unexpectedResponses":0,"errors":0,"requestsPerSecondMin":4103.87541120856,"requestsPerSecondMax":5594.651417489283}],"idleMemory":{"php":27.119140625,"php-persistent":24.93359375,"rust":14.0830078125}}]};
+  const tip = document.getElementById('tip');
+  const whole = (value) => Math.round(value).toLocaleString('en-US');
+  const find = (condition, scenario, app) => condition.summary.find((row) => row.scenario === scenario && row.app === app);
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function showTip(event, title, lines) {
+    tip.replaceChildren(element('b', '', title), ...lines.map((line) => element('div', line.dim ? 'dim' : '', line.text)));
+    tip.style.display = 'block';
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX ?? box.left + 110;
+    const y = event.clientY ?? box.bottom;
+    tip.style.left = Math.min(x + 14, window.innerWidth - tip.offsetWidth - 8) + 'px';
+    tip.style.top = Math.min(y + 14, window.innerHeight - tip.offsetHeight - 8) + 'px';
+  }
+
+  // One labelled row: a bar made of one or more segments, with a single value at its tip.
+  function row(app, segments, scaleMax, valueText, title, lines) {
+    const node = element('div', 'row');
+    node.tabIndex = 0;
+    node.setAttribute('aria-label', app.name + ': ' + valueText);
+    node.append(element('div', 'row-label', app.name));
+    const track = element('div', 'track');
+    for (const segment of segments) {
+      const bar = element('div', 'bar');
+      // The value label needs room at the tip, so bars fill at most 66% of the track.
+      bar.style.width = Math.max(0.8, (segment.value / scaleMax) * 66) + '%';
+      bar.style.background = segment.color;
+      track.append(bar);
+    }
+    track.append(element('span', 'value', valueText));
+    node.append(track);
+    for (const type of ['pointermove', 'focus']) node.addEventListener(type, (event) => showTip(event, title, lines));
+    for (const type of ['pointerleave', 'blur']) node.addEventListener(type, () => (tip.style.display = 'none'));
+    return node;
+  }
+
+  // A titled block holding one panel of rows for each condition, side by side when there is room.
+  function block(container, title, detail, rowsFor) {
+    const node = element('div', 'block');
+    if (title) {
+      const heading = element('div', 'block-title', title + ' ');
+      heading.append(element('small', '', detail));
+      node.append(heading);
+    }
+    const grid = element('div', 'grid');
+    for (const condition of data.conditions) {
+      const panel = element('div');
+      panel.append(element('div', 'panel-title', condition.label), ...rowsFor(condition));
+      grid.append(panel);
+    }
+    node.append(grid);
+    container.append(node);
+  }
+
+  const legend = document.getElementById('legend');
+  const key = (color, text) => {
+    const item = element('span');
+    const swatch = element('i', 'swatch');
+    swatch.style.background = color;
+    item.append(swatch, element('span', '', text));
+    legend.append(item);
+  };
+  for (const app of data.apps) key('var(--series-' + app.id + ')', app.name + ' (' + app.detail + ')');
+  key('var(--mysql)', 'MySQL');
+
+  const everyRow = data.conditions.flatMap((condition) => condition.summary);
+  const cpuMax = Math.max(...everyRow.map((entry) => entry.appCpuMicrosPerRequest + entry.dbCpuMicrosPerRequest));
+
+  for (const scenario of data.scenarios) {
+    const results = (condition) =>
+      data.apps.map((app) => ({ app, result: find(condition, scenario.id, app.id) })).filter((entry) => entry.result);
+    if (!data.conditions.some((condition) => results(condition).length)) continue;
+
+    const throughputMax = Math.max(...everyRow.filter((entry) => entry.scenario === scenario.id).map((entry) => entry.requestsPerSecond));
+    block(document.getElementById('throughput'), scenario.name, scenario.work, (condition) =>
+      results(condition).map(({ app, result }) =>
+        row(app, [{ value: result.requestsPerSecond, color: 'var(--series-' + app.id + ')' }], throughputMax, whole(result.requestsPerSecond), whole(result.requestsPerSecond) + ' requests/s', [
+          { text: app.name + ' · ' + scenario.name + ' · ' + condition.label, dim: true },
+          { text: 'Median response ' + result.p50Ms.toFixed(2) + ' ms, 99th percentile ' + result.p99Ms.toFixed(2) + ' ms' },
+          { text: 'App used ' + result.appCores.toFixed(1) + ' of 4 cores' },
+          { text: 'MySQL used ' + result.dbCores.toFixed(1) + ' of 4 cores' },
+        ]),
+      ),
+    );
+
+    block(document.getElementById('cpu'), scenario.name, scenario.work, (condition) =>
+      results(condition).map(({ app, result }) => {
+        const total = result.appCpuMicrosPerRequest + result.dbCpuMicrosPerRequest;
+        const segments = [{ value: result.appCpuMicrosPerRequest, color: 'var(--series-' + app.id + ')' }];
+        if (result.dbCpuMicrosPerRequest >= 1) segments.push({ value: result.dbCpuMicrosPerRequest, color: 'var(--mysql)' });
+        return row(app, segments, cpuMax, whole(total) + ' µs', whole(total) + ' µs of CPU per request', [
+          { text: app.name + ' · ' + scenario.name + ' · ' + condition.label, dim: true },
+          { text: 'App: ' + whole(result.appCpuMicrosPerRequest) + ' µs' },
+          { text: 'MySQL: ' + whole(result.dbCpuMicrosPerRequest) + ' µs' },
+        ]);
+      }),
+    );
+  }
+
+  const memoryScenario = everyRow.some((entry) => entry.scenario === 'show') ? 'show' : everyRow[0].scenario;
+  const memoryMax = Math.max(...everyRow.filter((entry) => entry.scenario === memoryScenario).map((entry) => entry.memoryMb));
+  block(document.getElementById('memory'), '', '', (condition) =>
+    data.apps
+      .map((app) => ({ app, result: find(condition, memoryScenario, app.id) }))
+      .filter((entry) => entry.result)
+      .map(({ app, result }) =>
+        row(app, [{ value: result.memoryMb, color: 'var(--series-' + app.id + ')' }], memoryMax, whole(result.memoryMb) + ' MB', whole(result.memoryMb) + ' MB under load', [
+          { text: app.name + ' · ' + condition.label, dim: true },
+          { text: 'With no traffic: ' + condition.idleMemory[app.id].toFixed(1) + ' MB' },
+        ]),
+      ),
+  );
+</script>
