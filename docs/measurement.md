@@ -19,6 +19,17 @@ It is a proxy because the usual tool, the kernel's `tc netem`, was not accurate 
 
 The delay is fixed. There is no jitter and no packet loss.
 
+## The run with more connections
+
+`results/delay-1ms-128-connections.md` comes from a second setup with four times the connections everywhere, and the article page only:
+
+```sh
+FPM_WORKERS=128 DB_POOL_SIZE=128 docker compose up -d --wait
+CONNECTIONS=256 SCENARIOS=show ROUNDS=3 OUT=delay-1ms-128-connections node bench/run.mjs
+```
+
+The apps keep their MySQL connections open after their turn, so MySQL holds up to 128 for each of the four at once. If you add an app or raise the numbers, raise `--max-connections` in `docker-compose.yml` too. When MySQL runs out, the app that opens a new connection for every request is the one that fails.
+
 ## Tuning that was tried
 
 Each app was tuned the way a careful first deployment would be, and no further. These are the changes that were tested, with MySQL on the same host unless noted.
@@ -27,28 +38,20 @@ Each app was tuned the way a careful first deployment would be, and no further. 
 
 - **PHP: OPcache without timestamp checks, a fixed pool of 32 PHP-FPM workers.** Standard production settings.
 - **PHP: persistent MySQL connections**, as the separate `php-persistent` app, because it is one setting and changes the result so much.
-- **Rust: the mimalloc allocator.** With glibc's allocator the four worker threads spend much of their time waiting on each other's memory locks, and the app cannot use more than about 2.5 of its four cores. The article list suffers most, because each response allocates about 400 strings and many are freed on a different thread from the one that allocated them. Requests per second are from 8-second runs that alternated between the two builds, median of three. Memory is from full benchmark runs of each build.
-
-  | | glibc allocator | mimalloc |
-  |---|---:|---:|
-  | New article form | 392,000 requests/s | 487,000 requests/s |
-  | Article page | 51,100 requests/s | 64,000 requests/s |
-  | Article list | 22,100 requests/s | 33,500 requests/s |
-  | Memory while serving article pages | 10 MB | 22 MB |
-  | Memory with no traffic | 2 MB | 14 MB |
-
-  With MySQL 1 ms away the allocator makes no difference to requests per second. To measure the glibc build, delete the two `ALLOCATOR` lines in `rust/src/main.rs`.
-- **Rust: no ping before a pooled connection is used.** sqlx pings twice by default: before each use, and when the connection returns to the pool. The app turns the first ping off. With it on, a 6-second run of the article page at 1 ms served about 7,400 requests per second instead of 9,700.
+- **Rust: the mimalloc memory allocator**, as the separate `rust-mimalloc` app, for the same reason. With Rust's default, which is the system allocator from glibc, the four worker threads wait on each other's locks whenever memory is freed on a different thread from the one that allocated it, and the app uses only 2.3 to 2.7 of its four cores. The article list suffers most, because each response allocates about 400 strings. mimalloc serves 10% more article pages, 17% more forms and 42% more article lists, and holds about 10 MB more memory. With MySQL 1 ms away it makes no difference to requests per second. PHP never meets this lock: each PHP-FPM worker is a single-threaded process with PHP's own allocator.
+- **Rust: no ping before a pooled connection is used.** sqlx pings twice by default: before each use, and when the connection returns to the pool. The app turns the first ping off. With it on, every request needs a fourth round trip, and the article page at 1 ms served about a quarter fewer requests per second.
 - **Both: only the columns a page renders are selected.** sqlx 0.9.1 builds an error message for every `DATETIME` value it reads (`sqlx-mysql` `protocol/statement/row.rs`, the `ok_or(err_protocol!(…))` call). With `SELECT *` that made the Rust article list about half as fast as PHP's. No query here returns a `DATETIME`. sqlx 0.8.6 does not have the problem.
 
 **Tried and left out**
 
-- **PHP: keep-alive connections from nginx to PHP-FPM.** The form and the article page gained about 14% (82,000 to 94,000 and 29,000 to 33,000 requests per second, tested on `php-persistent`). The 99th-percentile response time became three to four times longer, so it stays off.
+- **PHP: keep-alive connections from nginx to PHP-FPM.** The form and the article page gained about 14%, tested on `php-persistent`. The 99th-percentile response time became three to four times longer, so it stays off.
 - **PHP: more nginx workers, `mysqlnd.collect_statistics=Off`, OPcache preloading, the JIT.** No measurable difference.
+- **Rust: jemalloc in place of mimalloc** (`tikv-jemallocator` 0.8). Requests per second were within 5% of mimalloc's on the form, the article page and the article list, and memory under load was similar. It needs `make` in the build image, so mimalloc stays.
+- **Rust: a larger thread cache in glibc's allocator** (`GLIBC_TUNABLES=glibc.malloc.tcache_count=4000`), in place of another allocator. The article list came within 5% of mimalloc's, the article page did not change, and memory while serving the list rose from 13 MB to 111 MB.
 - **Rust: `TCP_NODELAY` on accepted connections, a larger connection pool.** No measurable difference.
 
 ## What can skew a run
 
-- **Other programs on the machine.** Docker on macOS runs in a VM whose CPUs are scheduled by macOS. Rounds of the same test differ by up to 20% here. A round that overlapped with a busy program on the laptop ran up to 35% slow.
-- **Slow thread wake-ups in the VM.** Waking a sleeping thread took 50–85 µs in this VM. That probably costs the Rust app more than PHP, because its four threads hand work to each other and PHP's 32 processes do not. Neither app was measured on Linux without a VM.
-- **Disk commits.** MySQL waits for the disk on every comment that is posted. The same app's result varies by a factor of two or more between rounds, so the comment numbers cannot rank the apps.
+- **Other programs on the machine.** Docker on macOS runs in a VM whose CPUs are scheduled by macOS. On an idle laptop, rounds of the same test differ by up to 15%. A busy laptop does not slow the apps equally: with another program using two cores, Rust with its default allocator ran about 20% slower and the mimalloc build about 5% slower. Compare apps only on an idle machine.
+- **Slow thread wake-ups in the VM.** Waking a sleeping thread took 50–85 µs in this VM. That probably costs the Rust app more than PHP, because its four threads hand work to each other and PHP's 32 processes do not, and it makes waiting on a lock more expensive, which is what the default allocator does. Neither app was measured on Linux without a VM.
+- **Disk commits.** MySQL waits for the disk on every comment that is posted. The same app's result varies by up to a factor of four between rounds, so the comment numbers cannot rank the apps.

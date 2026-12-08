@@ -2,7 +2,8 @@ mod models;
 mod security;
 
 // With glibc's allocator, tokio's worker threads wait on each other's locks whenever a request's
-// memory is freed on a different thread from the one that allocated it.
+// memory is freed on a different thread from the one that allocated it. mimalloc avoids that.
+#[cfg(feature = "mimalloc")]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

@@ -49,7 +49,8 @@ services:
       MYSQL_PASSWORD: blog
     command:
       - --innodb-buffer-pool-size=1G
-      - --max-connections=500
+      # Room for all four apps to hold 128 connections each, as the 128-connection run does.
+      - --max-connections=1000
     volumes:
       - ./db:/docker-entrypoint-initdb.d:ro
       - db-data:/var/lib/mysql
@@ -104,12 +105,24 @@ services:
     ports:
       - "8302:80"
 
+  # Rust as `cargo new` leaves it: memory comes from the system allocator.
   rust:
     <<: *app
     build: ./rust
     image: blog-php-vs-rust-rust:local
     ports:
       - "8303:3000"
+
+  # The same Rust app, built with the mimalloc memory allocator.
+  rust-mimalloc:
+    <<: *app
+    build:
+      context: ./rust
+      args:
+        FEATURES: mimalloc
+    image: blog-php-vs-rust-rust-mimalloc:local
+    ports:
+      - "8304:3000"
 
   loadgen:
     build: ./loadgen

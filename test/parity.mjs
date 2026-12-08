@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const APPS = { php: 8301, 'php-persistent': 8302, rust: 8303 };
+const APPS = { php: 8301, 'php-persistent': 8302, rust: 8303, 'rust-mimalloc': 8304 };
 const AUTH = { authorization: 'Basic ' + Buffer.from('dhh:secret').toString('base64') };
 
 function resetDatabase() {

@@ -22,7 +22,8 @@ const CONNECTIONS = Number(process.env.CONNECTIONS ?? 64);
 const ALL_APPS = {
   php: { label: 'PHP, new MySQL connection per request', url: 'http://php', port: 8301, processes: 'php-fpm*|nginx' },
   'php-persistent': { label: 'PHP, persistent MySQL connections', url: 'http://php-persistent', port: 8302, processes: 'php-fpm*|nginx' },
-  rust: { label: 'Rust', url: 'http://rust:3000', port: 8303, processes: 'blog' },
+  rust: { label: 'Rust, default memory allocator', url: 'http://rust:3000', port: 8303, processes: 'blog' },
+  'rust-mimalloc': { label: 'Rust, mimalloc memory allocator', url: 'http://rust-mimalloc:3000', port: 8304, processes: 'blog' },
 };
 
 const BASIC_AUTH = 'Authorization: Basic ' + Buffer.from('dhh:secret').toString('base64');

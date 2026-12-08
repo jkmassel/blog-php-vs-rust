@@ -30,7 +30,8 @@ const data = {
   apps: [
     { id: 'php', name: 'PHP', detail: 'new MySQL connection per request' },
     { id: 'php-persistent', name: 'PHP persistent', detail: 'MySQL connections kept open' },
-    { id: 'rust', name: 'Rust', detail: 'connection pool' },
+    { id: 'rust', name: 'Rust', detail: 'connection pool, default memory allocator' },
+    { id: 'rust-mimalloc', name: 'Rust mimalloc', detail: 'the same app with the mimalloc allocator' },
   ],
   scenarios: [
     { id: 'form', name: 'New article form', work: 'no database' },
@@ -50,6 +51,7 @@ const html = `<!doctype html>
     --series-php: var(--chart-1, #257de0);
     --series-php-persistent: var(--chart-2, #f47230);
     --series-rust: var(--chart-3, #00b894);
+    --series-rust-mimalloc: var(--chart-4, #f2a600);
     --text: var(--foreground, #191919);
     --text-2: var(--muted-foreground, #666666);
     --mysql: color-mix(in srgb, var(--text) 30%, transparent);
